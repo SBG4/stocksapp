@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import OpenAI from 'openai';
+import Anthropic from '@anthropic-ai/sdk';
 
 const SYSTEM_PROMPT = `You are my monthly UAE stock allocation assistant.
 
@@ -214,63 +215,79 @@ NOTE: [one short sentence]`;
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { prices, screenshotBase64, manualInput } = body;
+    const { prices, screenshotBase64, manualInput, aiProvider = 'openai' } = body;
 
-    if (!process.env.OPENAI_API_KEY) {
-      return NextResponse.json(
-        { error: 'OpenAI API key not configured. Please add it to your .env file.' },
-        { status: 500 }
-      );
-    }
-
-    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-
-    // Construct the user message
-    let userMessageContent: any[] = [];
-    
     let textContext = "Here is the data for this month's allocation:\n";
+    if (prices) textContext += "\n--- API Fetched Prices ---\n" + JSON.stringify(prices, null, 2) + "\n";
+    if (manualInput) textContext += "\n--- Manual User Input ---\n" + manualInput + "\n";
 
-    if (prices) {
-      textContext += "\n--- API Fetched Prices ---\n";
-      textContext += JSON.stringify(prices, null, 2) + "\n";
-    }
+    if (aiProvider === 'claude') {
+      if (!process.env.ANTHROPIC_API_KEY) {
+        return NextResponse.json({ error: 'Anthropic API key not configured. Please add it to your .env file.' }, { status: 500 });
+      }
 
-    if (manualInput) {
-      textContext += "\n--- Manual User Input ---\n";
-      textContext += manualInput + "\n";
-    }
+      const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+      let claudeContent: any[] = [];
 
-    userMessageContent.push({
-      type: "text",
-      text: textContext,
-    });
+      if (screenshotBase64) {
+        const base64Data = screenshotBase64.split(',')[1];
+        // Default to jpeg if parsing fails
+        const mediaTypeMatch = screenshotBase64.match(/data:(image\/[a-zA-Z]*);base64,/);
+        const mediaType = mediaTypeMatch ? mediaTypeMatch[1] : 'image/jpeg';
+        
+        claudeContent.push({
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: mediaType as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
+            data: base64Data,
+          }
+        });
+        textContext += "\nPlease extract the prices for DUBAIRESI and ADNOCDRILL from this screenshot to use as Tier 1 source.";
+      }
+      
+      claudeContent.push({ type: "text", text: textContext });
 
-    if (screenshotBase64) {
-      // Assuming screenshotBase64 is a data URL like "data:image/jpeg;base64,..."
-      userMessageContent.push({
-        type: "image_url",
-        image_url: {
-          url: screenshotBase64,
-        },
+      const response = await anthropic.messages.create({
+        model: 'claude-3-5-sonnet-latest',
+        max_tokens: 1024,
+        temperature: 0.1,
+        system: SYSTEM_PROMPT,
+        messages: [{ role: 'user', content: claudeContent }]
       });
-      userMessageContent.push({
-        type: "text",
-        text: "Please extract the prices for DUBAIRESI and ADNOCDRILL from this screenshot to use as Tier 1 source."
+
+      const resultText = response.content[0].type === 'text' ? response.content[0].text : 'No text response from Claude';
+      return NextResponse.json({ result: resultText });
+
+    } else {
+      if (!process.env.OPENAI_API_KEY) {
+        return NextResponse.json({ error: 'OpenAI API key not configured. Please add it to your .env file.' }, { status: 500 });
+      }
+
+      const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+      let userMessageContent: any[] = [{ type: "text", text: textContext }];
+
+      if (screenshotBase64) {
+        userMessageContent.push({
+          type: "image_url",
+          image_url: { url: screenshotBase64 },
+        });
+        userMessageContent[0].text += "\nPlease extract the prices for DUBAIRESI and ADNOCDRILL from this screenshot to use as Tier 1 source.";
+      }
+
+      const response = await openai.chat.completions.create({
+        model: 'gpt-4o',
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: userMessageContent },
+        ],
+        temperature: 0.1,
       });
+
+      return NextResponse.json({ result: response.choices[0].message.content });
     }
-
-    const response = await openai.chat.completions.create({
-      model: 'gpt-4o',
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: userMessageContent },
-      ],
-      temperature: 0.1, // Keep it deterministic
-    });
-
-    return NextResponse.json({ result: response.choices[0].message.content });
   } catch (error: any) {
-    console.error('OpenAI Error:', error);
+    console.error('AI API Error:', error);
     return NextResponse.json(
       { error: error?.message || 'An error occurred during analysis.' },
       { status: 500 }

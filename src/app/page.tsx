@@ -18,6 +18,7 @@ export default function Home() {
   const [analysisResult, setAnalysisResult] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aiProvider, setAiProvider] = useState<string>('openai');
 
   const fetchPrices = async () => {
     setIsFetching(true);
@@ -55,7 +56,8 @@ export default function Home() {
         body: JSON.stringify({
           prices,
           screenshotBase64,
-          manualInput
+          manualInput,
+          aiProvider
         }),
       });
       const data = await res.json();
@@ -184,6 +186,20 @@ export default function Home() {
                     onChange={(e) => setManualInput(e.target.value)}
                     className="bg-black/40 border-white/10 text-white placeholder:text-neutral-600 focus-visible:ring-indigo-500 mt-2"
                   />
+                </div>
+
+                <div className="pt-2">
+                  <Label className="text-neutral-300 mb-3 block">Select AI Engine</Label>
+                  <div className="flex gap-4">
+                    <label className={`flex-1 flex items-center justify-center p-3 rounded-xl cursor-pointer border transition-all ${aiProvider === 'openai' ? 'bg-indigo-500/20 border-indigo-500 text-white' : 'bg-black/20 border-white/5 text-neutral-400 hover:bg-white/5'}`}>
+                      <input type="radio" name="aiProvider" value="openai" className="hidden" checked={aiProvider === 'openai'} onChange={(e) => setAiProvider(e.target.value)} />
+                      <span className="font-semibold text-sm">GPT-4o</span>
+                    </label>
+                    <label className={`flex-1 flex items-center justify-center p-3 rounded-xl cursor-pointer border transition-all ${aiProvider === 'claude' ? 'bg-indigo-500/20 border-indigo-500 text-white' : 'bg-black/20 border-white/5 text-neutral-400 hover:bg-white/5'}`}>
+                      <input type="radio" name="aiProvider" value="claude" className="hidden" checked={aiProvider === 'claude'} onChange={(e) => setAiProvider(e.target.value)} />
+                      <span className="font-semibold text-sm">Claude 3.5 Sonnet</span>
+                    </label>
+                  </div>
                 </div>
               </CardContent>
             </Card>
